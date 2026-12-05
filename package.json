@@ -8,7 +8,9 @@
     "start": "next start --hostname 127.0.0.1 --port 4057",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "seed": "tsx scripts/seed.ts"
+    "seed": "tsx scripts/seed.ts",
+    "smoke:api": "node scripts/smoke-api.mjs",
+    "smoke:browser": "node scripts/smoke-browser.mjs"
   },
   "dependencies": {
     "mongoose": "9.13.2",
