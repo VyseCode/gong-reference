@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -150,7 +151,7 @@ try {
   const linkedDeal = await api("/api/deals");
   assert(linkedDeal.deals.find((deal) => deal.dealId === "deal-northstar").callIds.includes("call-orbit-discovery"));
 
-  await click(`(() => { const button = [...document.querySelectorAll(".nav-item")].find(item => item.innerText.includes("Deals")); button?.click(); return Boolean(button); })()`, "Deals navigation");
+  await click(`(() => { const button = [...document.querySelectorAll(".nav-item")].find(item => item.textContent.includes("Deals")); button?.click(); return Boolean(button); })()`, "Deals navigation");
   await waitFor(`document.querySelector(".deal-card") !== null`, "deal board");
   await click(`(() => { const card = [...document.querySelectorAll(".deal-card")].find(item => item.innerText.includes("Launch operations workspace")); card?.click(); return Boolean(card); })()`, "Northstar deal editor");
   await waitFor(`document.querySelector("#deal-stage") !== null`, "deal editor");
@@ -165,18 +166,19 @@ try {
   assert.equal(northstar.stage, "Negotiation");
   assert(northstar.risks.includes("Browser smoke risk"));
 
-  await click(`(() => { const button = [...document.querySelectorAll(".nav-item")].find(item => item.innerText.includes("Coaching")); button?.click(); return Boolean(button); })()`, "Coaching navigation");
+  await click(`(() => { const button = [...document.querySelectorAll(".nav-item")].find(item => item.textContent.includes("Coaching")); button?.click(); return Boolean(button); })()`, "Coaching navigation");
   await waitFor(`document.querySelector("#coach-call") !== null`, "coaching form");
   await fill("#coach-call", "call-orbit-discovery");
   await fill("#coach-summary", "Browser smoke coaching note");
   await click(`(() => { const button = [...document.querySelectorAll("button")].find(item => item.innerText.includes("Save scorecard")); button?.click(); return Boolean(button); })()`, "save coaching scorecard");
   await waitFor(`fetch("/api/coaching?callId=call-orbit-discovery").then(response => response.json()).then(data => data.coaching.some(item => item.note === "Browser smoke coaching note"))`, "coaching persistence");
 
-  await click(`(() => { const button = [...document.querySelectorAll(".nav-item")].find(item => item.innerText.includes("Forecast")); button?.click(); return Boolean(button); })()`, "Forecast navigation");
+  await click(`(() => { const button = [...document.querySelectorAll(".nav-item")].find(item => item.textContent.includes("Forecast")); button?.click(); return Boolean(button); })()`, "Forecast navigation");
   await waitFor(`document.querySelector('input[aria-label="Proposal illustrative weight"]') !== null`, "forecast configuration");
-  await fill('input[aria-label="Proposal illustrative weight"]', "0.65");
+  await fill('input[aria-label="Proposal illustrative weight"]', "0.75");
+  await waitFor(`document.querySelector('label[for="weight-Proposal"]')?.innerText.includes("75%")`, "stage-weight editor update");
   await click(`(() => { const button = [...document.querySelectorAll("button")].find(item => item.innerText.includes("Save weights")); button?.click(); return Boolean(button); })()`, "save forecast weights");
-  await waitFor(`fetch("/api/analytics").then(response => response.json()).then(data => data.stageWeights.Proposal === 0.65)`, "forecast setting persistence");
+  await waitFor(`fetch("/api/analytics").then(response => response.json()).then(data => data.stageWeights.Proposal === 0.75)`, "forecast setting persistence");
 
   await command("Page.navigate", { url: baseUrl });
   await waitFor(`document.querySelector(".call-row") !== null`, "workspace reload");
@@ -186,11 +188,25 @@ try {
   const coachingAfterReload = await api("/api/coaching?callId=call-orbit-discovery");
   assert(coachingAfterReload.coaching.some((item) => item.note === "Browser smoke coaching note"));
   const analyticsAfterReload = await api("/api/analytics");
-  assert.equal(analyticsAfterReload.stageWeights.Proposal, 0.65);
+  assert.equal(analyticsAfterReload.stageWeights.Proposal, 0.75);
 
   console.log("Browser smoke passed: search, transcript detail, snippet save, deal link/edit, coaching, forecast config, and reload persistence.");
 } finally {
   socket?.close();
-  chrome.kill("SIGTERM");
-  await rm(profile, { recursive: true, force: true });
+  if (chrome.exitCode === null) {
+    chrome.kill("SIGTERM");
+    await Promise.race([
+      once(chrome, "exit"),
+      new Promise((resolve) => setTimeout(resolve, 2_000)),
+    ]);
+  }
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      await rm(profile, { recursive: true, force: true });
+      break;
+    } catch (error) {
+      if (attempt === 3 || error?.code !== "ENOTEMPTY") throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
 }

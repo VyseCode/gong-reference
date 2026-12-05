@@ -455,6 +455,7 @@ export default function Workspace() {
                     className={`call-row ${selectedCallId === call.callId ? "selected" : ""}`}
                     key={call.callId}
                     onClick={() => {
+                      if (call.callId === selectedCallId) return;
                       setDetail(null);
                       setDetailLoading(true);
                       setDetailError("");

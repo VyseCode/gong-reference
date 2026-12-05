@@ -86,15 +86,16 @@ export async function PATCH(request: NextRequest) {
     const current = parsed.data.stageWeights
       ? await AnalyticsConfig.findOne({ configId: "workspace-default" }).lean()
       : null;
+    const insertDefaults: Record<string, unknown> = {
+      configId: "workspace-default",
+    };
+    if (!parsed.data.stageWeights) insertDefaults.stageWeights = defaultWeights;
     const update: {
       $set: Record<string, unknown>;
       $setOnInsert: Record<string, unknown>;
     } = {
       $set: {},
-      $setOnInsert: {
-        configId: "workspace-default",
-        stageWeights: defaultWeights,
-      },
+      $setOnInsert: insertDefaults,
     };
     if (parsed.data.windowDays !== undefined) update.$set.windowDays = parsed.data.windowDays;
     if (parsed.data.stageWeights) {
@@ -109,7 +110,6 @@ export async function PATCH(request: NextRequest) {
       update,
       {
         upsert: true,
-        new: true,
         setDefaultsOnInsert: true,
       },
     );
