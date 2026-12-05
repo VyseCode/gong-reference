@@ -71,6 +71,7 @@ type Analytics = {
   illustrativePipeline: number;
   averageRepTalk: number;
   averageQuestions: number;
+  stageWeights: Record<string, number>;
   topics: { topic: string; count: number }[];
   stages: { stage: string; count: number }[];
 };
@@ -128,6 +129,7 @@ export default function Workspace() {
   const [snippets, setSnippets] = useState<SnippetRecord[]>([]);
   const [coaching, setCoaching] = useState<CoachingRecord[]>([]);
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
+  const [stageWeightDraft, setStageWeightDraft] = useState<Record<string, number>>({});
   const [detail, setDetail] = useState<CallDetail | null>(null);
   const [selectedCallId, setSelectedCallId] = useState("");
   const [query, setQuery] = useState("");
@@ -192,6 +194,7 @@ export default function Workspace() {
         setSnippets(snippetResult.snippets);
         setCoaching(coachingResult.coaching);
         setAnalytics(analyticsResult);
+        setStageWeightDraft(analyticsResult.stageWeights);
       })
       .catch((cause: unknown) => {
         if (active) setError(cause instanceof Error ? cause.message : "Workspace data unavailable");
@@ -352,6 +355,25 @@ export default function Workspace() {
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save analytics window");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveStageWeights() {
+    if (!analytics) return;
+    setSaving(true);
+    try {
+      await api("/api/analytics", {
+        method: "PATCH",
+        body: JSON.stringify({ stageWeights: stageWeightDraft }),
+      });
+      const updated = await api<Analytics>("/api/analytics");
+      setAnalytics(updated);
+      setStageWeightDraft(updated.stageWeights);
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save stage weights");
     } finally {
       setSaving(false);
     }
@@ -548,7 +570,7 @@ export default function Workspace() {
             <div className="context-section">
               <div className="context-head">
                 <span className="context-title">Deal context</span>
-                {detail?.deal && <button className="context-link" onClick={() => editDeal(detail.deal!)} type="button">Edit</button>}
+                {activeDetail?.deal && <button className="context-link" onClick={() => editDeal(activeDetail.deal!)} type="button">Edit</button>}
               </div>
               <label className="context-label" htmlFor="linked-deal">Linked deal</label>
               <select
@@ -562,16 +584,16 @@ export default function Workspace() {
                 <option value="">No linked deal</option>
                 {deals.map((deal) => <option key={deal.dealId} value={deal.dealId}>{deal.account} · {deal.stage}</option>)}
               </select>
-              {detail?.deal ? (
+              {activeDetail?.deal ? (
                 <>
                   <div className="context-label">Opportunity</div>
-                  <div className="deal-name">{detail.deal.name}</div>
-                  <div className="deal-amount">{money(detail.deal.amount)}</div>
-                  <span className={healthClass(detail.deal.health)}>{detail.deal.health}</span>
+                  <div className="deal-name">{activeDetail.deal.name}</div>
+                  <div className="deal-amount">{money(activeDetail.deal.amount)}</div>
+                  <span className={healthClass(activeDetail.deal.health)}>{activeDetail.deal.health}</span>
                   <div className="context-label">Next step</div>
-                  <div className="context-value">{detail.deal.nextStep}</div>
+                  <div className="context-value">{activeDetail.deal.nextStep}</div>
                   <div className="context-label">Risks</div>
-                  {detail.deal.risks.map((risk) => <div className="risk-item" key={risk}>{risk}</div>)}
+                  {activeDetail.deal.risks.map((risk) => <div className="risk-item" key={risk}>{risk}</div>)}
                 </>
               ) : (
                 <p className="empty-context">Link this call to a fictional deal to keep its notes and next steps together.</p>
@@ -579,9 +601,9 @@ export default function Workspace() {
             </div>
             <div className="context-section">
               <div className="context-head"><span className="context-title">Account timeline</span></div>
-              {detail?.deal?.timeline.length ? (
+              {activeDetail?.deal?.timeline.length ? (
                 <div className="context-timeline">
-                  {detail.deal.timeline.slice(0, 3).map((item, index) => (
+                  {activeDetail.deal.timeline.slice(0, 3).map((item, index) => (
                     <div className="timeline-item" key={`${item.label}-${index}`}>
                       <div className="timeline-label">{item.label}</div>
                       <div className="timeline-detail">{item.detail}</div>
@@ -595,13 +617,13 @@ export default function Workspace() {
                 <span className="context-title">Coaching scorecard</span>
                 <button className="context-link" onClick={() => setView("coaching")} type="button">Open</button>
               </div>
-              {detail?.coaching[0] ? (
+              {activeDetail?.coaching[0] ? (
                 <>
                   <div className="coaching-mini">
-                    <span className="score-number">{detail.coaching[0].overallScore.toFixed(1)}<small>/5</small></span>
+                    <span className="score-number">{activeDetail.coaching[0].overallScore.toFixed(1)}<small>/5</small></span>
                     <span className="score-stars">★★★★★</span>
                   </div>
-                  <div className="coaching-note">{detail.coaching[0].note}</div>
+                  <div className="coaching-note">{activeDetail.coaching[0].note}</div>
                 </>
               ) : <p className="empty-context">No scorecard yet. Add a coaching note from the Coaching view.</p>}
             </div>
@@ -734,6 +756,27 @@ export default function Workspace() {
           <Stat label="Calls in window" value={String(analytics.callCount)} foot={`${analytics.windowDays}-day activity window`} />
           <Stat label="Average rep talk ratio" value={`${analytics.averageRepTalk}%`} foot={`${analytics.averageQuestions} questions per call · average`} />
         </div>
+        <section className="large-card">
+          <div className="context-head"><h2>Illustrative stage weights</h2><button className="primary-button" disabled={saving} onClick={() => void saveStageWeights()} type="button">{saving ? "Saving…" : "Save weights"}</button></div>
+          <p className="card-sub">Adjust the deterministic scenario assumptions used in the weighted pipeline rollup. These are not outcome predictions.</p>
+          <div className="topic-grid">
+            {stages.map((stage) => (
+              <div className="form-field" key={stage}>
+                <label htmlFor={`weight-${stage}`}>{stage} · {Math.round((stageWeightDraft[stage] ?? 0) * 100)}%</label>
+                <input
+                  aria-label={`${stage} illustrative weight`}
+                  id={`weight-${stage}`}
+                  max="1"
+                  min="0"
+                  onChange={(event) => setStageWeightDraft((current) => ({ ...current, [stage]: Number(event.target.value) }))}
+                  step="0.05"
+                  type="range"
+                  value={stageWeightDraft[stage] ?? 0}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
         <div className="topic-grid">
           <section className="large-card">
             <h2>Pipeline by stage</h2><p className="card-sub">Opportunity count · illustrative snapshot</p>
@@ -751,7 +794,7 @@ export default function Workspace() {
             </div>
           </section>
         </div>
-        <div className="forecast-note">Illustrative scenario math only: stage weights are fixed in the seed configuration, and the app does not estimate deal outcomes, recommend sales actions, or connect to a CRM.</div>
+        <div className="forecast-note">Illustrative scenario math only: stage weights are editable local assumptions. This app does not estimate deal outcomes, recommend sales actions, or connect to a CRM.</div>
       </>
     );
   }

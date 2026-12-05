@@ -45,7 +45,41 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       const dealExists = await Deal.exists({ dealId: parsed.data.dealId });
       if (!dealExists) return NextResponse.json({ error: "Deal not found" }, { status: 404 });
     }
-    if (parsed.data.dealId !== undefined) call.dealId = parsed.data.dealId;
+    if (parsed.data.dealId !== undefined && parsed.data.dealId !== call.dealId) {
+      const previousDealId = call.dealId;
+      const nextDealId = parsed.data.dealId;
+      if (previousDealId) {
+        await Deal.updateOne(
+          { dealId: previousDealId },
+          {
+            $pull: { callIds: callId },
+            $push: {
+              timeline: {
+                date: new Date(),
+                label: "Call unlinked",
+                detail: `${call.title} was removed from this deal.`,
+              },
+            },
+          },
+        );
+      }
+      if (nextDealId) {
+        await Deal.updateOne(
+          { dealId: nextDealId },
+          {
+            $addToSet: { callIds: callId },
+            $push: {
+              timeline: {
+                date: new Date(),
+                label: "Call linked",
+                detail: `${call.title} was added to this deal.`,
+              },
+            },
+          },
+        );
+      }
+      call.dealId = nextDealId;
+    }
     if (parsed.data.tags !== undefined) call.tags = parsed.data.tags;
     await call.save();
     return NextResponse.json({ call });

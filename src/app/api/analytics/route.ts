@@ -60,6 +60,7 @@ export async function GET() {
         calls.length > 0
           ? Math.round(calls.reduce((sum, call) => sum + call.metrics.questions, 0) / calls.length)
           : 0,
+      stageWeights: weights,
       topics: [...topicCounts.entries()]
         .map(([topic, count]) => ({ topic, count }))
         .sort((a, b) => b.count - a.count)
@@ -78,26 +79,41 @@ export async function PATCH(request: NextRequest) {
   const body: unknown = await request.json().catch(() => null);
   const parsed = analyticsConfigSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Window must be between 7 and 180 days" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid analytics configuration" }, { status: 400 });
   }
   try {
     await connectDb();
+    const current = parsed.data.stageWeights
+      ? await AnalyticsConfig.findOne({ configId: "workspace-default" }).lean()
+      : null;
+    const update: {
+      $set: Record<string, unknown>;
+      $setOnInsert: Record<string, unknown>;
+    } = {
+      $set: {},
+      $setOnInsert: {
+        configId: "workspace-default",
+        stageWeights: defaultWeights,
+      },
+    };
+    if (parsed.data.windowDays !== undefined) update.$set.windowDays = parsed.data.windowDays;
+    if (parsed.data.stageWeights) {
+      update.$set.stageWeights = {
+        ...defaultWeights,
+        ...(current?.stageWeights as Record<string, number> | undefined),
+        ...parsed.data.stageWeights,
+      };
+    }
     await AnalyticsConfig.findOneAndUpdate(
       { configId: "workspace-default" },
-      {
-        $set: { windowDays: parsed.data.windowDays },
-        $setOnInsert: {
-          configId: "workspace-default",
-          stageWeights: defaultWeights,
-        },
-      },
+      update,
       {
         upsert: true,
         new: true,
         setDefaultsOnInsert: true,
       },
     );
-    return NextResponse.json({ windowDays: parsed.data.windowDays });
+    return NextResponse.json({ saved: true });
   } catch {
     return NextResponse.json({ error: "Could not save analytics settings" }, { status: 503 });
   }

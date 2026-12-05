@@ -46,6 +46,19 @@ export const coachingCreateSchema = z.object({
   note: z.string().trim().max(500).default(""),
 });
 
-export const analyticsConfigSchema = z.object({
-  windowDays: z.number().int().min(7).max(180),
-});
+export const analyticsConfigSchema = z
+  .object({
+    windowDays: z.number().int().min(7).max(180).optional(),
+    stageWeights: z
+      .object({
+        Discovery: z.number().min(0).max(1),
+        Evaluation: z.number().min(0).max(1),
+        Proposal: z.number().min(0).max(1),
+        Negotiation: z.number().min(0).max(1),
+        "Closed won": z.number().min(0).max(1),
+      })
+      .partial()
+      .refine((value) => Object.keys(value).length > 0)
+      .optional(),
+  })
+  .refine((value) => value.windowDays !== undefined || value.stageWeights !== undefined);
